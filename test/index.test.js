@@ -67,6 +67,12 @@ function options(id, events = []) {
     };
 }
 
+function preventsSubmit(handle) {
+    const event = new Event('submit', { cancelable: true });
+    handle.validate(event);
+    return event.defaultPrevented;
+}
+
 test('CommonJS import works without a DOM and retains the alias and wrapper', () => {
     const sdk = require(entry);
     assert.equal(sdk.GoogleReCaptcha, sdk);
@@ -140,7 +146,7 @@ test('destroy while loading, repeated init and re-render do not revive old handl
     assert.equal(widgets.length, 2);
     assert.equal(targets.a.children.length, 1);
     const count = calls.length;
-    stale.validate();
+    assert.equal(preventsSubmit(stale), false);
     stale.destroy();
     assert.equal(calls.length, count);
     const old = widgets[0].config;
@@ -183,12 +189,18 @@ test('absent targets report the error without adding scripts or invalidating oth
 });
 
 test('script failure releases waiting forms and supports retry with a fresh callback', () => {
-    const { sdk, scripts, ready, onload, widgets } = setup();
+    const { sdk, scripts, ready, onload, widgets, calls } = setup();
     const events = [];
-    sdk.init(options('a', events));
-    sdk.init(options('b', events));
+    const a = sdk.init(options('a', events));
+    const b = sdk.init(options('b', events));
     const lateLoad = onload();
     scripts[0].onerror();
+    assert.equal(preventsSubmit(a), true);
+    assert.equal(preventsSubmit(b), true);
+    a.destroy();
+    assert.equal(preventsSubmit(a), false);
+    assert.equal(preventsSubmit(b), true);
+    assert.deepEqual(calls, []);
     assert.deepEqual(events, [['a', 'error', -1], ['b', 'error', -1]]);
     assert.equal(scripts.length, 0);
     sdk.init(options('b', events));
@@ -196,6 +208,24 @@ test('script failure releases waiting forms and supports retry with a fresh call
     assert.equal(widgets.length, 0);
     ready();
     assert.deepEqual(widgets.map(w => w.config.sitekey), ['site-b']);
+    assert.equal(preventsSubmit(b), true);
+    assert.deepEqual(calls, []);
+    b.destroy();
+    assert.equal(preventsSubmit(b), false);
+    assert.equal(sdk.loaded, true);
+});
+
+test('a host conflict blocks only the failed form and leaves static validation usable', () => {
+    const { sdk, ready, calls } = setup();
+    const events = [];
+    sdk.init(options('a'));
+    const b = sdk.init({ ...options('b', events), host: 'www.recaptcha.net' });
+    ready();
+    assert.equal(preventsSubmit(b), true);
+    assert.deepEqual(events, [['b', 'error', -1]]);
+    assert.equal(sdk.loaded, true);
+    sdk.validate();
+    assert.deepEqual(calls, [['reset', 0], ['execute', 0]]);
 });
 
 test('a preloaded provider is reused and validation failures reach only the caller', async () => {
@@ -222,14 +252,36 @@ test('a render failure leaves the other pending widget usable', () => {
         if (config.sitekey === 'site-a') throw new Error('test failure');
         return render(node, config);
     };
-    sdk.init(options('a', events));
+    const a = sdk.init(options('a', events));
     const b = sdk.init(options('b', events));
     ready();
+    assert.equal(preventsSubmit(a), true);
     assert.deepEqual(events, [['a', 'error', -1]]);
     assert.equal(targets.a.children.length, 0);
     assert.equal(widgets.length, 1);
     b.validate();
     assert.deepEqual(calls, [['reset', 0], ['execute', 0]]);
+});
+
+test('a preloaded provider that throws during render blocks submission until destroy', () => {
+    const { sdk, win, api, targets, calls } = setup();
+    const events = [];
+    win.grecaptcha = api;
+    let callbacks;
+    api.render = (node, config) => {
+        callbacks = config;
+        throw new Error('test failure');
+    };
+    const form = sdk.init(options('a', events));
+    assert.equal(preventsSubmit(form), true);
+    callbacks.callback('late');
+    callbacks['expired-callback']();
+    callbacks['error-callback']();
+    form.destroy();
+    assert.equal(preventsSubmit(form), false);
+    assert.deepEqual(events, [['a', 'error', -1]]);
+    assert.deepEqual(calls, []);
+    assert.equal(targets.a.children.length, 0);
 });
 
 test('a failing application callback cannot interrupt notifications to other forms', () => {
@@ -256,10 +308,11 @@ test('the provider timeout is bounded and retry leaves existing globals intact',
         return 123;
     };
     win.clearTimeout = timer => assert.equal(timer, 123);
-    sdk.init({ ...options('a', events), host: 'www.recaptcha.net' });
+    const a = sdk.init({ ...options('a', events), host: 'www.recaptcha.net' });
     assert.equal(new URL(scripts[0].src).host, 'www.recaptcha.net');
     assert.notEqual(onload(), existing);
     fire();
+    assert.equal(preventsSubmit(a), true);
     assert.equal(scripts.length, 0);
     assert.deepEqual(events, [['a', 'error', -1]]);
     sdk.init(options('a'));
@@ -295,7 +348,8 @@ test('failed script insertion does not block a later retry', () => {
     const body = win.document.body;
     const append = body.appendChild;
     body.appendChild = () => { throw new Error('blocked'); };
-    sdk.init(options('a', events));
+    const a = sdk.init(options('a', events));
+    assert.equal(preventsSubmit(a), true);
     assert.deepEqual(events, [['a', 'error', -1]]);
     body.appendChild = append;
     sdk.init(options('b'));
@@ -353,14 +407,10 @@ test('automatic selection still replaces the previous default even if its ID cha
 test('a destroyed handle leaves the event alone, a loading handle prevents submission', () => {
     const { sdk, ready } = setup();
     const form = sdk.init(options('a'));
-    const early = new Event('submit', { cancelable: true });
-    form.validate(early);
-    assert.ok(early.defaultPrevented);
+    assert.equal(preventsSubmit(form), true);
     ready();
     form.destroy();
-    const later = new Event('submit', { cancelable: true });
-    form.validate(later);
-    assert.equal(later.defaultPrevented, false);
+    assert.equal(preventsSubmit(form), false);
 });
 
 test('a stale execute rejection cannot fail the next attempt or a delivered token', async () => {

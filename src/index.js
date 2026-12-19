@@ -36,8 +36,8 @@
         if (typeof callback === 'function') callback.call(GoogleReCaptcha, { code: code, message: message });
     }
 
-    function destroy(widget) {
-        if (!widget || !widget.active) return;
+    function release(widget) {
+        if (!widget.active) return;
         widget.active = false;
         widgets.splice(widgets.indexOf(widget), 1);
         updateLoaded();
@@ -53,9 +53,15 @@
         widget.callback = widget.expiredCallback = widget.errorCallback = null;
     }
 
+    function destroy(widget) {
+        if (!widget) return;
+        widget.destroyed = true;
+        release(widget);
+    }
+
     function fail(widget, message) {
         var notify = widget.errorCallback;
-        destroy(widget);
+        release(widget);
         report(notify, -1, message);
     }
 
@@ -66,9 +72,10 @@
     }
 
     function validate(widget, event) {
-        if (widget && !widget.active) return;
+        // A failed init releases resources but must still block an unverified submit.
+        if (widget && widget.destroyed) return;
         if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        if (!widget) return;
+        if (!widget || !widget.active) return;
         if (widget.widgetId === null) {
             report(widget.errorCallback, -1, 'Google reCAPTCHA is not ready. Please retry.');
             return;
@@ -153,7 +160,7 @@
             if (!ok) {
                 waiting.forEach(function(item) {
                     callbacks.push(item.errorCallback);
-                    destroy(item);
+                    release(item);
                 });
             }
             // A user callback may throw. Finish notifying every other form first.
@@ -206,6 +213,7 @@
 
         var widget = {
             active: true,
+            destroyed: false,
             attempt: 0,
             failed: false,
             id: rootId,

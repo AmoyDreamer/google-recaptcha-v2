@@ -62,7 +62,7 @@ On unmount, detach your click handler and call `order.destroy()` or
 `signup.destroy()`. Destroy releases the wrapper's handlers and removes its
 child node. Calls and late provider callbacks for that handle are ignored.
 The page-wide provider script stays loaded. Reinitializing a container or its
-ID replaces the previous handle, even when a replacement node is selected
+ID replaces the previous active handle, even when a replacement node is selected
 using the other mode. Repeated calls without an ID share one default slot.
 
 ## API
@@ -96,8 +96,10 @@ with code `-1`. An already loaded API takes precedence over the host option.
   Use individual handles on pages with more than one form.
 - Code `-1` indicates a missing container, initialization failure or early
   validation. If validation was early, wait until ready and try it again.
-  After script failure, a 30-second loading timeout or render failure,
-  fix the cause and call `init` again.
+  After a script error, 30-second timeout, host conflict or render failure,
+  the failed handle still prevents default submission until you call
+  `handle.destroy()`. To retry, detach the old listener, destroy the failed
+  handle, fix the cause and bind the new handle returned by `init`.
 - Code `10001` indicates a provider validation failure. Offer another attempt.
   The wrapper reports the same failure only once if both a rejected promise
   and an error callback signal it. It ignores promise rejections from earlier
