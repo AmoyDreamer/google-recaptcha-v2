@@ -1,100 +1,124 @@
 # google-recaptcha-v2
-A simple library of captcha based on [Google reCAPTCHA v2](https://developers.google.com/recaptcha/docs/invisible).
 
-## Install
-### Using unpkg CDN
+A browser wrapper for [invisible reCAPTCHA v2](https://developers.google.com/recaptcha/docs/invisible).
+Use the public site key in your page. Keep the secret on your server and
+[verify the response token](https://developers.google.com/recaptcha/docs/verify)
+before accepting the form submission.
+
+The per-form handles and lifecycle behavior below are in the development version.
+When testing this checkout, load its built `index.js` or install its local tarball.
+
+## Installation
+
+```sh
+npm install google-recaptcha-v2
+```
+
+In a CommonJS browser bundle, use `var GoogleReCaptcha = require('google-recaptcha-v2');`.
+A classic script tag exposes the same API as `window.GoogleReCaptcha`.
+For CDN installations, pin the exact version you tested before updating a live page.
+
+## One form
+
+The original click handler still works. Place the container in the DOM before
+calling `init`. Without an `id`, the wrapper picks the first `.g-recaptcha`.
+
 ```html
-<script src="https://unpkg.com/google-recaptcha-v2/index.js"></script>
-```
-
-### Using npm
-```bash
-npm install google-recaptcha-v2 --save-dev
-```
-
-## Usage
-
-### Import required html tag
-The easiest method for using the invisible reCAPTCHA widget on your page. The necessary attributes are a class name 'g-recaptcha', your site key in the data-sitekey attribute, and the name of a JavaScript callback to handle completion of the captcha in the data-callback attribute.
-```html
-<div id="recaptcha" class="g-recaptcha" style="display:none"></div>
-```
-you can get data-sitekey from [Google reCAPTCHA Admin Console](https://www.google.com/recaptcha/admin/)
-
-### Define the callback function of man-machine verification
-This is data-callback attribute.
-```js
-function getCaptchaToken(token) {
-    // get token from Google reCAPTCHA Server
-    if (token) {
-        // Next step code: AJAX request the relevant verification interface of the server, check with the API of the Google man-machine verification server, and confirm whether the verification is passed or not.
-    }
-}
-```
-### Initialize JSSDK
-#### Example-CDN
-```html
+<div class="g-recaptcha"></div>
+<button id="validate" type="button">Verify</button>
+<script src="./index.js"></script>
 <script>
-    // Initialize JSSDK of Google reCAPTCHA v2
     GoogleReCaptcha.init({
-        siteKey: '_your_site_key_',
-        callback: getCaptchaToken
-    })
+        siteKey: 'YOUR_PUBLIC_SITE_KEY',
+        callback: function(token) {
+            // Send the token to your server with this form's data.
+        },
+        errorCallback: function(error) {
+            // Display a retry message. See error codes below.
+        }
+    });
+    document.getElementById('validate').onclick = GoogleReCaptcha.validate;
 </script>
 ```
 
-#### Example-CommonJS
+## Multiple forms
+
+Give each container its own ID and use the returned handle for each button.
+In this example, `submitOrder` and `submitSignup` are application callbacks
+that send the token and the corresponding form data to your server.
+
 ```js
-var GoogleReCaptcha = require('google-recaptcha-v2');
-GoogleReCaptcha.init({
-    siteKey: '_your_site_key_',
-    callback: getCaptchaToken
-})
+var order = GoogleReCaptcha.init({
+    id: 'order-captcha', siteKey: 'YOUR_PUBLIC_SITE_KEY', callback: submitOrder
+});
+var signup = GoogleReCaptcha.init({
+    id: 'signup-captcha', siteKey: 'YOUR_PUBLIC_SITE_KEY', callback: submitSignup
+});
+document.getElementById('order-button').onclick = order.validate;
+document.getElementById('signup-button').onclick = signup.validate;
 ```
 
-### Man-machine verification enabled
-you can validate by click button. Like this, just register click function.
-```js
-var element = document.getElementById('validate');
-element.onclick = GoogleReCaptcha.validate;
+On unmount, detach your click handler and call `order.destroy()` or
+`signup.destroy()`. Destroy releases the wrapper's handlers and removes its
+child node. Calls and late provider callbacks for that handle are ignored.
+The page-wide provider script stays loaded. Reinitializing a container or its
+ID replaces the previous handle, even when a replacement node is selected
+using the other mode. Repeated calls without an ID share one default slot.
+
+## API
+
+`GoogleReCaptcha.init(options)` returns a handle with `validate(event)` and
+`destroy()`. Invalid options or a missing container return `undefined`.
+
+| Option | Description |
+| --- | --- |
+| `siteKey` | Required public key from the [admin console](https://www.google.com/recaptcha/admin/). |
+| `callback(token)` | Required function receiving a token for server verification. |
+| `id` | Optional container ID. Omit for automatic container selection. |
+| `host` | Script host, normally `www.google.com` or `www.recaptcha.net`. Use a trusted configuration shared by all forms. |
+| `expiredCallback()` | Called when the token expires. Ask the user to verify again. |
+| `errorCallback(error)` | Receives a numeric `code` and a `message`. |
+| `debug` | Set to `true` to log widget readiness. |
+
+Both container modes render explicitly to retain each widget's ID. The wrapper
+passes the container's `data-badge` and integer `data-tabindex` to the provider.
+Supply the site key and callbacks through `init`. Ordinary callback functions
+receive `GoogleReCaptcha` as `this`, as in the original explicit mode.
+
+Allow the wrapper to load the script once per page, or provide an already initialized
+`window.grecaptcha` API. An incompatible host requested during loading fails
+with code `-1`. An already loaded API takes precedence over the host option.
+
+- `validate(event)` prevents the default action when given a DOM event, then
+  resets and executes this widget. It can also be called without an event.
+- `GoogleReCaptcha.validate`, `GoogleReCaptcha.destroy` and
+  `GoogleReCaptcha.loaded` refer to the most recently initialized active widget.
+  Use individual handles on pages with more than one form.
+- Code `-1` indicates a missing container, initialization failure or early
+  validation. If validation was early, wait until ready and try it again.
+  After script failure, a 30-second loading timeout or render failure,
+  fix the cause and call `init` again.
+- Code `10001` indicates a provider validation failure. Offer another attempt.
+  The wrapper reports the same failure only once if both a rejected promise
+  and an error callback signal it. It ignores promise rejections from earlier
+  attempts. Provider callbacks identify only the widget, so avoid overlapping
+  challenges for the same form.
+
+## Development
+
+Use Node.js 24 to run the project checks. Edit `src/index.js`, then rebuild the
+browser and CommonJS entry. Tests use a simulated DOM and provider without
+sending requests to Google.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test
+npm pack --dry-run
 ```
 
-## Method
-
-### Initialize Google reCAPTCHA
-GoogleReCaptcha.init(options)
- - options => {Object} Required. The options of Google reCAPTCHA v2.
-
-#### options
-- siteKey => {String} Required. Alias of data-sitekey.
-- callback => {Function} Required. Alias of data-callback. The name of your callback function, executed when the user submits a successful response. The **g-recaptcha-response** token is passed to your callback.
-- id => {String} Optional. The HTML element to render the reCAPTCHA widget. Specify the ID of the container. If you pass a valid value, **[Explicit Render](https://developers.google.com/recaptcha/docs/invisible#examples)** will be used first, otherwise **[Auto Render](https://developers.google.com/recaptcha/docs/invisible#auto_render)** will be used.
-- host => {String} Optional. That means api hostname, default use **www.google.com**. Specially, some areas require network proxying, such as China, just set host: **www.recaptcha.net**.
-- expiredCallback => {Function} Optional. The name of your callback function, executed when the reCAPTCHA response expires and the user needs to re-verify.
-- errorCallback => {Function} Optional. The name of your callback function, executed when reCAPTCHA encounters an error (usually network connectivity) and cannot continue until connectivity is restored. If you specify a function here, you are responsible for informing the user that they should retry. You can write a demo like this.
-```js
-function errorCallback(res) {
-    var code = res.code;// error code
-    var message = res.message;// error message
-    // console.log(message)
-    switch (code) {
-        // The JSSDK of Google reCAPTCHA load unsuccessfully
-        case -1:
-            // you can reload the JSSDK of Google reCAPTCHA or check again
-            break;
-            // Google reCAPTCHA encounters an error(usually network connectivity)
-        case 10001:
-            break;
-        default:
-            // set default operation
-    }
-}
-```
-- debug => {Boolean} Optional. The debug mode, default false. If you set **true**, you can get some debug message about **Google reCAPTCHA** on console.
-
-### Start man-machine verification
-GoogleReCaptcha.validate(event)
-- event => Required. DOM event.
+Use `npm run watch` to rebuild on source changes.
 
 ## License
-google-recaptcha-v2 is [MIT licensed](https://github.com/AmoyDreamer/google-recaptcha-v2/blob/master/LICENSE).
+
+[MIT](./LICENSE)
