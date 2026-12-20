@@ -4,9 +4,9 @@
   "description": "A simple library of captcha based on Google reCAPTCHA v2.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "watch": "gulp watch",
-    "build": "gulp compress"
+    "test": "node --test",
+    "watch": "node build.js --watch",
+    "build": "node build.js"
   },
   "repository": {
     "type": "git",
@@ -27,7 +27,11 @@
   },
   "homepage": "https://github.com/AmoyDreamer/google-recaptcha-v2#readme",
   "devDependencies": {
-    "gulp": "^4.0.2",
-    "gulp-uglify": "^3.0.2"
-  }
+    "uglify-js": "3.13.4"
+  },
+  "files": [
+    "index.js",
+    "src/index.js",
+    "CHANGELOG.md"
+  ]
 }
