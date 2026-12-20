@@ -5,18 +5,43 @@ Use the public site key in your page. Keep the secret on your server and
 [verify the response token](https://developers.google.com/recaptcha/docs/verify)
 before accepting the form submission.
 
-The per-form handles and lifecycle behavior below are in the development version.
-When testing this checkout, load its built `index.js` or install its local tarball.
+Version 1.1.0 adds a separate validation handle for each form. Existing
+single-form pages can keep using `GoogleReCaptcha.validate`.
 
 ## Installation
 
+Choose one way to load the wrapper. For a CommonJS browser bundle, install
+the package and import it in your bundle.
+
 ```sh
-npm install google-recaptcha-v2
+npm install --save-exact google-recaptcha-v2@1.1.0
 ```
 
-In a CommonJS browser bundle, use `var GoogleReCaptcha = require('google-recaptcha-v2');`.
-A classic script tag exposes the same API as `window.GoogleReCaptcha`.
-For CDN installations, pin the exact version you tested before updating a live page.
+```js
+var GoogleReCaptcha = require('google-recaptcha-v2');
+```
+
+For a classic script, load the pinned CDN file before your page code.
+It exposes `window.GoogleReCaptcha`.
+
+```html
+<script src="https://unpkg.com/google-recaptcha-v2@1.1.0/index.js"></script>
+```
+
+To test a checkout locally, use its built `./index.js` as the script source
+or install the tarball created by `npm pack`.
+
+## Upgrading from 1.0.4
+
+- Keep your existing site key and callbacks. If you use a CDN, update the
+  pinned URL when you upgrade.
+- Give each form its own container ID and keep the handle returned by
+  `init`. The static methods target the most recently initialized active widget.
+- If `init` returns a handle but initialization fails, `validate(event)`
+  still cancels the default action. Before retrying, remove the old listener
+  and call `handle.destroy()`. Bind the replacement handle to the form.
+
+See the [changelog](./CHANGELOG.md) for the full list of changes.
 
 ## One form
 
@@ -26,15 +51,16 @@ calling `init`. Without an `id`, the wrapper picks the first `.g-recaptcha`.
 ```html
 <div class="g-recaptcha"></div>
 <button id="validate" type="button">Verify</button>
-<script src="./index.js"></script>
+<p id="captcha-status" role="status"></p>
 <script>
     GoogleReCaptcha.init({
         siteKey: 'YOUR_PUBLIC_SITE_KEY',
         callback: function(token) {
+            document.getElementById('captcha-status').textContent = '';
             // Send the token to your server with this form's data.
         },
         errorCallback: function(error) {
-            // Display a retry message. See error codes below.
+            document.getElementById('captcha-status').textContent = error.message;
         }
     });
     document.getElementById('validate').onclick = GoogleReCaptcha.validate;
@@ -43,24 +69,57 @@ calling `init`. Without an `id`, the wrapper picks the first `.g-recaptcha`.
 
 ## Multiple forms
 
-Give each container its own ID and use the returned handle for each button.
-In this example, `submitOrder` and `submitSignup` are application callbacks
-that send the token and the corresponding form data to your server.
+Bind each form's `submit` event so that keyboard submissions also trigger
+validation. In this example, `submitOrder` and `submitSignup` are application
+callbacks that send the token and the corresponding form data to your server.
 
-```js
-var order = GoogleReCaptcha.init({
-    id: 'order-captcha', siteKey: 'YOUR_PUBLIC_SITE_KEY', callback: submitOrder
-});
-var signup = GoogleReCaptcha.init({
-    id: 'signup-captcha', siteKey: 'YOUR_PUBLIC_SITE_KEY', callback: submitSignup
-});
-document.getElementById('order-button').onclick = order.validate;
-document.getElementById('signup-button').onclick = signup.validate;
+```html
+<form id="order">
+    <div id="order-captcha"></div>
+    <button type="submit">Place order</button>
+    <p role="status"></p>
+</form>
+<form id="signup">
+    <div id="signup-captcha"></div>
+    <button type="submit">Sign up</button>
+    <p role="status"></p>
+</form>
 ```
 
-On unmount, detach your click handler and call `order.destroy()` or
-`signup.destroy()`. Destroy releases the wrapper's handlers and removes its
-child node. Calls and late provider callbacks for that handle are ignored.
+```js
+function bindCaptcha(formId, containerId, onToken) {
+    var form = document.getElementById(formId);
+    var status = form.querySelector('[role="status"]');
+    var handle = GoogleReCaptcha.init({
+        id: containerId,
+        siteKey: 'YOUR_PUBLIC_SITE_KEY',
+        callback: function(token) {
+            status.textContent = '';
+            onToken(token);
+        },
+        errorCallback: function(error) {
+            status.textContent = error.message;
+        }
+    });
+    function validate(event) {
+        event.preventDefault();
+        if (handle) handle.validate();
+    }
+    form.addEventListener('submit', validate);
+    return function unmount() {
+        form.removeEventListener('submit', validate);
+        if (handle) handle.destroy();
+    };
+}
+
+var unmountOrder = bindCaptcha('order', 'order-captcha', submitOrder);
+var unmountSignup = bindCaptcha('signup', 'signup-captcha', submitSignup);
+```
+
+Call `unmountOrder()` or `unmountSignup()` when removing the corresponding form.
+The submit listener blocks submission even if `init` returns no handle.
+`destroy()` releases the wrapper's handlers and removes its child node.
+Calls and late provider callbacks for that handle are ignored.
 The page-wide provider script stays loaded. Reinitializing a container or its
 ID replaces the previous active handle, even when a replacement node is selected
 using the other mode. Repeated calls without an ID share one default slot.
