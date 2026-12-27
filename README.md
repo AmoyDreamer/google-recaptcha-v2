@@ -113,10 +113,17 @@ var unmountOrder = bindCaptcha('order', 'order-captcha', submitOrder);
 var unmountSignup = bindCaptcha('signup', 'signup-captcha', submitSignup);
 ```
 
-Call `unmountOrder()` or `unmountSignup()` when removing the corresponding form.
-The submit listener blocks submission even if `init` returns no handle.
-`destroy()` releases the wrapper's handlers and removes its child node.
-Calls and late provider callbacks for that handle are ignored.
+The listener prevents the browser's default submission even if `init`
+returns no handle. To prevent repeat submissions, guard each form while
+validation or its server request is pending.
+
+Make server-side operations idempotent across retries, even when a new
+token is issued. Do not use the reCAPTCHA token as an idempotency key.
+
+Call `unmountOrder()` or `unmountSignup()` when removing the corresponding
+form. `destroy()` releases the wrapper's handlers and removes its child
+node. Calls and late provider callbacks for that handle are ignored.
+Requests already sent to your server can still complete.
 The page-wide provider script stays loaded. Reinitializing a container or its
 ID replaces the previous active handle, even when a replacement node is selected
 using the other mode. Repeated calls without an ID share one default slot.
@@ -157,10 +164,14 @@ with code `-1`. An already loaded API takes precedence over the host option.
   `handle.destroy()`. To retry, detach the old listener, destroy the failed
   handle, fix the cause and bind the new handle returned by `init`.
 - Code `10001` indicates a provider validation failure. Offer another attempt.
-  The wrapper reports the same failure only once if both a rejected promise
-  and an error callback signal it. It ignores promise rejections from earlier
-  attempts. Provider callbacks identify only the widget, so avoid overlapping
-  challenges for the same form.
+  If both an `execute` promise rejection and an error callback report the
+  same failure before a retry, the wrapper reports it once. It ignores
+  promise rejections from earlier attempts.
+
+  Provider callbacks identify only the widget. Avoid overlapping challenges
+  for the same form. A late error callback can arrive after a successful
+  retry. If retries require strict isolation, detach the old listener,
+  call `handle.destroy()`, and initialize and bind a new handle.
 
 ## Development
 
