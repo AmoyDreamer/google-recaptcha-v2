@@ -28,9 +28,6 @@ It exposes `window.GoogleReCaptcha`.
 <script src="https://unpkg.com/google-recaptcha-v2@1.1.0/index.js"></script>
 ```
 
-To test a checkout locally, use its built `./index.js` as the script source
-or install the tarball created by `npm pack`.
-
 ## Upgrading from 1.0.4
 
 - Keep your existing site key and callbacks. If you use a CDN, update the
@@ -167,9 +164,7 @@ with code `-1`. An already loaded API takes precedence over the host option.
 
 ## Development
 
-Use Node.js 24 to run the project checks. Edit `src/index.js`, then rebuild the
-browser and CommonJS entry. Tests use a simulated DOM and provider without
-sending requests to Google.
+For contributors, use Node.js 24 and rebuild `index.js` after editing `src/index.js`.
 
 ```sh
 npm ci --ignore-scripts
